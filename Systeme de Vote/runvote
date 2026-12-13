@@ -1,0 +1,76 @@
+#!/bin/bash
+# runvote - système de vote en mode texte
+
+DIR = "$(cd "$(dirname "$0")" && pwd)"
+DATA="$DIR/data"
+mkdir -p "$DATA/votes"
+[ -f "$DATA/next_id" ] || echo 1 > "$DATA/next_id" # Initialise le compteur des votes à 1 si le fichier next_id n'existe pas.
+USER_NAME="${USER:-$(whoami)}" #Reccupère le nom de l'utilisateur connecté
+
+# -----------------Fonctions utilistaire
+
+#   Génère et retourne un identifiant unique pour chaque nouveau vote.
+next_id(){  
+    local id
+    id=$(cat "$DATA/next_id")
+    echo $((id +1)) > "$DATA/next_id"
+    echo "$id"
+}
+
+#   meta_get <id> <clé> -> pour reccup la valeur d'une clé dans les metadonnées d'un vote
+meta_get(){
+    grep "^$2=" "$DATA/votes/$1.meta" | head -1 | cut -d= -f2-
+}
+
+# Resolve <id|nom> -> affiche l'id, code retour 1 si introuvable
+resolve(){
+    local arg"$1" f id
+    if [[ "$arg" =~ ^[0-9]+$ ]] && [ -f "$DATA/votes/$arg.meta"]; then
+        echo "$arg"; return 0
+    fi
+    for f in "$DATA"/votes/*.meta; do
+        [-e "$f" ] || continue
+        id=$(basename "$f" .meta)
+        if ["$(meta_get "$id" nom)" = "$arg" ]; then
+            echo "$id"; return 0
+        fi
+    done
+    return 1
+}
+
+fmt_date() {
+    date -d "@$1" "+%d/%m/%Y %H:%M"
+}
+
+# vote_status <id> -> "ouvert", "clos" (fermé par l'auteur) ou "termine" (date dépassée)
+vote_status(){
+    local st fin
+    st=$(meta_get "$1" statut)
+    fin=$(meta_get "$1" fin)
+    if [ "$st" = "clos" ]; then
+        echo "clos"
+    elif [  "$(date +%s)" -ge "$fin" ]; then
+        echo "terminé"
+    else
+        echo "ouvert"
+    fi
+}
+
+#------------------ Les Commandes
+
+cmd_newvote(){
+    local nom question multi_rep multi fin_str fin_ts opt id
+    local opts=()
+
+    read -r -p "Nom du vote svp (sans esapce) : "nom || { echo; return 1; }
+    if ! [[ "$nom" =~ ^[A-Za-z0-9_-]+$ ]] || [["$nom" =~^[0-9]+$]]; then
+        echo "Nom Invalide (lettres/chiffres/_/-, pas uniquement des chiffres)."; return 1
+    fi
+    if resolve "$nom" >/dev/null; then
+        echo "ce nom existe déja."; return 1
+    fi
+
+    read -r -p "Question : " question || { echo; return 1; }
+    [ -z "$question" ] && { echo "Question vide."; return 1; }
+}
+

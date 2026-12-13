@@ -1,0 +1,146 @@
+#!/bin/bash
+# runvote - système de vote en mode texte
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+DATA="$DIR/data"
+mkdir -p "$DATA/votes"
+[ -f "$DATA/next_id" ] || echo 1 > "$DATA/next_id"
+USER_NAME="${USER:-$(whoami)}"
+
+# ---------- Fonctions utilitaires ----------
+
+next_id() {
+    local id
+    id=$(cat "$DATA/next_id")
+    echo $((id + 1)) > "$DATA/next_id"
+    echo "$id"
+}
+
+# meta_get <id> <clé>  -> valeur
+meta_get() {
+    grep "^$2=" "$DATA/votes/$1.meta" | head -1 | cut -d= -f2-
+}
+
+# resolve <id|nom> -> affiche l'id, code retour 1 si introuvable
+resolve() {
+    local arg="$1" f id
+    if [[ "$arg" =~ ^[0-9]+$ ]] && [ -f "$DATA/votes/$arg.meta" ]; then
+        echo "$arg"; return 0
+    fi
+    for f in "$DATA"/votes/*.meta; do
+        [ -e "$f" ] || continue
+        id=$(basename "$f" .meta)
+        if [ "$(meta_get "$id" nom)" = "$arg" ]; then
+            echo "$id"; return 0
+        fi
+    done
+    return 1
+}
+
+fmt_date() { date -d "@$1" "+%d/%m/%Y %H:%M"; }
+
+# vote_status <id> -> "ouvert", "clos" (fermé par l'auteur) ou "termine" (date dépassée)
+vote_status() {
+    local st fin
+    st=$(meta_get "$1" statut)
+    fin=$(meta_get "$1" fin)
+    if [ "$st" = "clos" ]; then
+        echo "clos"
+    elif [ "$(date +%s)" -ge "$fin" ]; then
+        echo "termine"
+    else
+        echo "ouvert"
+    fi
+}
+
+# ---------- Commandes ----------
+
+cmd_newvote() {
+    local nom question multi_rep multi fin_str fin_ts opt id
+    local opts=()
+
+    read -r -p "Nom du vote (sans espace) : " nom || { echo; return 1; }
+    if ! [[ "$nom" =~ ^[A-Za-z0-9_-]+$ ]] || [[ "$nom" =~ ^[0-9]+$ ]]; then
+        echo "Nom invalide (lettres/chiffres/_/-, pas uniquement des chiffres)."; return 1
+    fi
+    if resolve "$nom" > /dev/null; then
+        echo "Ce nom existe déjà."; return 1
+    fi
+
+    read -r -p "Question : " question || { echo; return 1; }
+    [ -z "$question" ] && { echo "Question vide."; return 1; }
+
+    read -r -p "Choix multiple ? (o/N) : " multi_rep || { echo; return 1; }
+    [[ "$multi_rep" =~ ^[oOyY]$ ]] && multi=1 || multi=0
+
+    read -r -p "Date de fin (AAAA-MM-JJ HH:MM) : " fin_str || { echo; return 1; }
+    fin_ts=$(date -d "$fin_str" +%s 2>/dev/null) || { echo "Date invalide."; return 1; }
+    if [ "$fin_ts" -le "$(date +%s)" ]; then
+        echo "La date de fin doit être dans le futur."; return 1
+    fi
+
+    echo "Propositions (une par ligne, ligne vide pour terminer, minimum 2) :"
+    while true; do
+        read -r -p "  Proposition $((${#opts[@]} + 1)) : " opt \
+            || { echo; echo "Annulé."; return 1; }
+        if [ -z "$opt" ]; then
+            [ "${#opts[@]}" -ge 2 ] && break
+            echo "  Il faut au moins 2 propositions."; continue
+        fi
+        opts+=("$opt")
+    done
+
+    # Tout est valide : on attribue l'id et on écrit les fichiers
+    id=$(next_id)
+    printf '%s\n' "${opts[@]}" > "$DATA/votes/$id.opts"
+    cat > "$DATA/votes/$id.meta" <<EOF
+id=$id
+nom=$nom
+auteur=$USER_NAME
+question=$question
+multi=$multi
+creation=$(date +%s)
+fin=$fin_ts
+statut=ouvert
+EOF
+    : > "$DATA/votes/$id.rep"
+    echo "Vote créé : id=$id, nom=$nom"
+}
+
+cmd_catvote() {
+    local id
+    [ -z "$1" ] && { echo "Usage : catvote <idvote | nom>"; return 1; }
+    id=$(resolve "$1") || { echo "Vote introuvable : $1"; return 1; }
+
+    echo "=== Vote #$id : $(meta_get "$id" nom) ==="
+    echo "Auteur   : $(meta_get "$id" auteur)"
+    echo "Créé le  : $(fmt_date "$(meta_get "$id" creation)")"
+    echo "Fin le   : $(fmt_date "$(meta_get "$id" fin)")"
+    echo "Statut   : $(vote_status "$id")"
+    if [ "$(meta_get "$id" multi)" = "1" ]; then
+        echo "Type     : choix multiple"
+    else
+        echo "Type     : choix unique"
+    fi
+    echo
+    echo "Question : $(meta_get "$id" question)"
+    awk '{ printf "  %d) %s\n", NR, $0 }' "$DATA/votes/$id.opts"
+}
+
+# ---------- Boucle principale ----------
+
+echo "Système de vote - connecté en tant que $USER_NAME (tape 'help' ou 'exit')"
+while true; do
+    read -r -e -p "vote> " -a T || break
+    cmd="${T[0]}"
+    args=("${T[@]:1}")
+    case "$cmd" in
+        newvote)   cmd_newvote ;;
+        catvote)   cmd_catvote "${args[0]}" ;;
+        help)      echo "Commandes : newvote catvote exit (d'autres arrivent)" ;;
+        exit|quit) break ;;
+        "")        ;;
+        *)         echo "Commande inconnue : $cmd" ;;
+    esac
+done
+echo "Au revoir."
