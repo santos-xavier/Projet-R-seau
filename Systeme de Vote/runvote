@@ -127,6 +127,42 @@ cmd_catvote() {
     awk '{ printf "  %d) %s\n", NR, $0 }' "$DATA/votes/$id.opts"
 }
 
+# Permet à l'auteur de clôturer un vote encore ouvert
+cmd_closevote() {
+    local id auteur
+
+    if [ -z "$1" ]; then
+        echo "Usage : closevote <idvote | nom>"
+        return 1
+    fi
+
+    id=$(resolve "$1") || {
+        echo "Vote introuvable."
+        return 1
+    }
+
+    auteur=$(meta_get "$id" auteur)
+
+    if [ "$auteur" != "$USER_NAME" ]; then
+        echo "Vous n'êtes pas l'auteur de ce vote."
+        return 1
+    fi
+
+    if [ "$(vote_status "$id")" != "ouvert" ]; then
+        echo "Ce vote n'est plus ouvert."
+        return 1
+    fi
+
+    sed -i 's/^statut=ouvert$/statut=clos/' "$DATA/votes/$id.meta" || {
+        echo "Erreur lors de la clôture."
+        return 1
+    }
+
+    echo "Le vote $id a été clôturé."
+    return 0
+}
+
+
 # ---------- Boucle principale ----------
 
 echo "Système de vote - connecté en tant que $USER_NAME (tape 'help' ou 'exit')"
@@ -137,7 +173,8 @@ while true; do
     case "$cmd" in
         newvote)   cmd_newvote ;;
         catvote)   cmd_catvote "${args[0]}" ;;
-        help)      echo "Commandes : newvote catvote exit (d'autres arrivent)" ;;
+        closevote) cmd_closevote "${args[0]}" ;;
+        help)      echo "Commandes : newvote catvote closevote exit" ;;
         exit|quit) break ;;
         "")        ;;
         *)         echo "Commande inconnue : $cmd" ;;
