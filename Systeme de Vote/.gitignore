@@ -1,0 +1,15 @@
+# Données générées par le système
+/data/
+
+# Rapports générés
+/rapports/
+
+# Fichiers temporaires LaTeX
+*.log
+*.aux
+*.out
+*.toc
+
+# Fichiers temporaires des éditeurs
+*~
+*.swp
