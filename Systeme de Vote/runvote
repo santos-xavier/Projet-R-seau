@@ -10,7 +10,17 @@ AWK_DIR="$DIR/awk"
 RAPPORTS="$DIR/rapports"
 mkdir -p "$RAPPORTS" || exit 1
 
-USER_NAME="$(id -un)"
+# Identifier le véritable utilisateur du système de vote
+if [ "$(id -un)" = "voteservice" ]; then
+    USER_NAME="${SUDO_USER:-}"
+
+    if [ -z "$USER_NAME" ]; then
+        echo "Erreur : utilisateur non identifié."
+        exit 1
+    fi
+else
+    USER_NAME="$(id -un)"
+fi
 
 # Création des répertoires nécessaires
 mkdir -p "$DATA/votes" "$DATA/users" "$DATA/logs" || exit 1
