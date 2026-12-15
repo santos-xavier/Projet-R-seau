@@ -1,0 +1,16 @@
+id=3
+nom=vote2
+auteur=santos
+question=Sport
+multi=0
+creation=1797279076
+fin=1823983200
+statut=ouvert
+
+[PROPOSITIONS]
+1|Foot
+2|Bask
+3|Tenis
+
+[REPONSES]
+santos|1
